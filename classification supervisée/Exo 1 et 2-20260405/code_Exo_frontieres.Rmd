@@ -1,0 +1,108 @@
+---
+title: "Classif supervisée. Code Exo 1 "
+output: pdf_document
+---
+
+# EX 1 : comparaison frontières de décision 
+
+## 1er jeu : cas homoscédastique et équiprobable.
+
+Données : 
+```{r}
+set.seed(3)
+library(mvtnorm)
+n=100
+pop1 = rmvnorm(n, c(0,0), matrix(c(1,0,0,1),2))  
+pop2 = rmvnorm(n, c(4,3), matrix(c(1,0,0,1),2))
+X=rbind(pop1,pop2)   #taille (2n,2)
+Y=as.factor(c(rep("A",n),rep("B",n)))
+donnees = data.frame(X,Y)
+```
+
+```{r}
+head(donnees)
+plot(X, pch=as.numeric(Y), col=as.numeric(Y))   
+legend("bottomright", legend=c("classe1", "classe2"), pch=1:2, col=1:2)
+```
+
+### AFD
+Prédiction avec l'AFD : A vous
+
+Frontière de décision : Pour pouvoir visualiser les frontières de décision en fonction des méthodes utilisées, on commence par construire une grille de points :
+```{r}
+library(MASS)
+a=seq(min(X), max(X), length=100)
+b=seq(min(X), max(X), length=100)
+grille=NULL
+    for (i in a) {grille=rbind(grille, cbind(i,b)) } 
+colnames(grille)=c("X1","X2")
+plot(grille, cex=0.2)
+points(X, pch=as.numeric(Y), col=as.numeric(Y),lwd=2)
+```
+
+On prédit les points de la grille avec une méthode (AFD, LDA ou QDA), et on colorie les points en fonction
+de leur prédiction.
+
+```{r}
+res.afd.lda=lda(Y~., data=donnees)
+pred_grille_afd = predict(res.afd.lda, prior=c(0.5,0.5), data.frame(grille))$class
+plot(grille, col=pred_grille_afd, cex=0.2, main="AFD")
+points(res.afd.lda$means, pch=3, col=1:2, lwd=4)
+points(X, pch=as.numeric(Y), col=as.numeric(Y),lwd=2)
+```
+
+### LDA 
+Prédiction avec la LDA : A vous
+
+Frontière de décision : 
+```{r}
+res.afd.lda=lda(Y~., data=donnees)
+pred_grille_lda = predict(res.afd.lda, data.frame(grille))$class
+plot(grille, col=pred_grille_lda, cex=0.2, main="LDA")
+points(res.afd.lda$means, pch=3, col=1:2, lwd=4)
+points(X, pch=as.numeric(Y), col=as.numeric(Y),lwd=2)
+```
+
+### QDA 
+Prédiction avec la QDA : A vous
+
+Frontière de décision : 
+```{r}
+res.afd.qda=qda(Y~., data=donnees)
+pred_grille_qda= predict(res.afd.qda, data.frame(grille))$class
+plot(grille, col=pred_grille_qda, cex=0.2, main="QDA")
+points(res.afd.qda$means, pch=3, col=1:2, lwd=4)
+points(X, pch=as.numeric(Y), col=as.numeric(Y),lwd=2)
+```
+
+
+## 2ème jeu : homoscédastique et non équiprobable
+```{r}
+set.seed(2)
+n=200
+pop1 = rmvnorm(n, c(0,0), matrix(c(1,0,0,1),2))  #taille (n,2)
+pop2 = rmvnorm(n/10, c(4,3), matrix(c(1,0,0,1),2))
+X=rbind(pop1,pop2)   #taille (2n,2)
+Y=as.factor(c(rep("A",n),rep("B",n/10)))
+donnees = data.frame(X,Y)
+head(donnees)
+
+plot(X, pch=as.numeric(Y), col=as.numeric(Y))   
+legend("bottomright", legend=c("classe1", "classe2"), pch=1:2, col=1:2)
+```
+
+
+
+## 3 ème jeu  : hétéroscédastique
+```{r}
+set.seed(2)
+pop1 = rmvnorm(n, c(0,0), matrix(c(1,0,0,1),2))  #taille (n,2)
+pop2 = rmvnorm(n, c(4,3), matrix(c(3,0,0,0.1),2))
+X=rbind(pop1,pop2)   #taille (2n,2)
+Y=as.factor(c(rep("A",n),rep("B",n)))
+donnees = data.frame(X,Y)
+head(donnees)
+
+plot(X, pch=as.numeric(Y), col=as.numeric(Y))   
+legend("bottomright", legend=c("classe1", "classe2"), pch=1:2, col=1:2)
+```

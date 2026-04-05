@@ -1,0 +1,131 @@
+---
+title: "Classif non supervisee. Data IRIS"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+
+Le jeu de données iris donne pour trois espèces d'iris (setosa,
+versicolor et virginica) les mesures en centimètres des longueur et largeur du sépale, et longueur et largeur du pétale.
+Se familiariser avec les commandes permettant de faire du kmeans et de la CAH.
+
+
+```{r}
+attach(iris)
+head(iris)
+dim(iris)
+str(iris)
+```
+
+# K-means
+
+K-means en spécifiant le nombre de classes
+```{r}
+kmeans.result=kmeans(iris[,1:4], centers = 3)
+names(kmeans.result)
+kmeans.result$size
+kmeans.result$centers
+kmeans.result$cluster
+table(kmeans.result$cluster)
+```
+
+Les inerties : 
+```{r}
+kmeans.result$totss           # inertie totale 
+kmeans.result$withinss
+kmeans.result$tot.withinss    # inertie intra-cluster = sum(kmeans.result$withinss)
+kmeans.result$betweenss       # inertie inter-cluster
+
+```
+
+
+
+
+
+
+On peut comparer la classification obtenue avec la répartition en trois espèces : 
+```{r}
+table(iris$Species, kmeans.result$cluster)
+```
+
+
+Représentation des classes obtenues sur les graphes des variables 2 à 2 : 
+```{r}
+pairs(iris[,1:4], col=kmeans.result$cluster)
+```
+
+
+## CAH
+
+On doit spécifier deux arguments dans la fonction hclust : 
+
+- une matrice de distances entre individus, obtenue avec la fonction dist (par défaut dist utilise la distance euclidienne, mais on peut aussi demander une distance $L^1$ par exemple). 
+
+- une méthode pour calculer la distance entre classes. method = "ward.D2" correspond à la mesure de Ward vue en cours.
+
+Vous pouvez essayer d'autres distances entre classes, avec method="single","complete","average", et voir les différences. On privilégie en general la mesure de Ward.
+
+
+
+```{r}
+d.iris = dist(iris[,1:4])
+hc <- hclust(d.iris, method = "ward.D2")
+hc_single <- hclust(d.iris, method = "single")
+hc_complete <- hclust(d.iris, method = "complete")
+```
+
+
+Représentation du dendogramme.  On peut afficher un label, par exemple l'espèce de la plante : 
+```{r}
+plot(hc)
+plot(hc,labels=iris$Species, main="ward.D2")
+plot(hc_single,labels=iris$Species, main="single")
+plot(hc_complete,labels=iris$Species, main="complete")
+```
+
+
+
+Graphe des hauteurs des branches (on en reparle dans l'exo suivant)
+```{r}
+barplot(hc$height)
+```
+
+On choisit le nombre de classes souhaité et on le matérialise sur le dendogramme :
+```{r}
+plot(hc,labels=iris$Species)
+rect.hclust(hc, k = 3)
+```
+
+
+On obtient les groupes :
+```{r}
+groupes.cah <- cutree(hc, k = 3)
+groupes.cah
+table(groupes.cah)
+
+
+```
+
+On peut comparer la classification obtenue avec la répartition en espèce : 
+```{r}
+table(iris$Species, groupes.cah)
+```
+
+
+On peut comparer les classifications obtenues avec kmeans et avec CAH :
+```{r}
+table(groupes.cah, kmeans.result$cluster)
+```
+
+Plusieurs fonctions existent dans la littérature pour comparer des clustering : par exemple la fonction adjustedRandIndex de la libraire mclust permet de calculer l'ARI entre deux classifications.
+
+The adjusted Rand index (ARI) comparing the two partitions (a scalar). This index has zero expected value in the case of random partition, and it is bounded above by 1 in the case of perfect agreement between two partitions.
+
+Ref : L. Hubert and P. Arabie (1985) Comparing Partitions, Journal of the Classification
+
+```{r}
+library("mclust")
+adjustedRandIndex(kmeans.result$cluster,groupes.cah)
+```
+
