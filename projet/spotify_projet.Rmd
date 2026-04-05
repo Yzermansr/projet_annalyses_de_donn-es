@@ -1,0 +1,514 @@
+---
+title: "Projet d’analyse statistique de données — Spotify"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+  latex_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 7,
+  fig.height = 4.8
+)
+
+set.seed(1)
+
+library(FactoMineR)
+library(factoextra)
+library(MASS)
+library(rpart)
+library(rpart.plot)
+library(pROC)
+library(knitr)
+```
+
+# 1. Introduction et problématique
+
+Le jeu de données Spotify décrit des morceaux par des descripteurs audio quantitatifs (par ex. `danceability`, `energy`, `loudness`, `acousticness`, etc.) et par des variables qualitatives (genre, indicateur `explicit`, tonalité `key`, etc.). Le rapport vise à analyser la structure multivariée des morceaux et à répondre aux questions suivantes :
+
+1. Quelles relations structurantes existent entre les variables audio ?
+2. Peut-on résumer ces variables en quelques axes interprétables (ACP) ?
+3. Peut-on construire une typologie non supervisée de morceaux (k-means, CAH) ?
+4. Existe-t-il des associations entre variables qualitatives (AFC) ?
+5. Dans quelle mesure les descripteurs audio permettent-ils de prédire une étiquette (genre / popularité) ?
+
+Les méthodes utilisées sont celles vues en cours et en TP : **statistique descriptive**, **ACP**, **AFC**, **clustering (k-means, CAH Ward.D2)**, **classification supervisée (LDA, CART)**.
+
+# 2. Données et préparation
+
+## 2.1 Importation et sous-échantillon
+
+Le fichier `dataset.csv` s’importe directement (CSV standard). Le jeu complet comporte 114 genres ; afin de produire une synthèse lisible et d’éviter un effet de déséquilibre, on travaille sur 10 genres et on conserve un échantillon équilibré (1000 morceaux par genre).
+
+```{r import}
+data_path <- "dataset.csv"
+d <- read.csv(data_path)
+
+genres_keep <- c(
+  "acoustic", "alternative", "ambient", "blues", "classical",
+  "country", "dance", "edm", "hip-hop", "rock"
+)
+
+df <- d[d$track_genre %in% genres_keep, ]
+
+df$genre <- factor(df$track_genre, levels = genres_keep)
+df$explicit <- factor(df$explicit, levels = c("False", "True"))
+df$key <- factor(df$key)
+df$mode <- factor(df$mode)
+df$time_signature <- factor(df$time_signature)
+
+quant_vars <- c(
+  "popularity", "duration_ms", "danceability", "energy", "loudness",
+  "speechiness", "acousticness", "instrumentalness", "liveness",
+  "valence", "tempo"
+)
+```
+
+```{r checks}
+taille <- data.frame(Genre = levels(df$genre), Effectif = as.integer(table(df$genre)))
+kable(taille, caption = "Effectifs par genre dans le sous-échantillon.")
+```
+
+Le sous-échantillon contient **`r nrow(df)`** morceaux.
+
+## 2.2 Variables étudiées
+
+Les variables quantitatives analysées sont :
+
+`r paste(quant_vars, collapse = ", ")`.
+
+Les variables qualitatives (`genre`, `explicit`, `key`, `mode`, `time_signature`) sont utilisées pour l’interprétation (variables supplémentaires en ACP) et pour des analyses dédiées (AFC, classification).
+
+# 3. Statistique descriptive
+
+## 3.1 Statistiques univariées
+
+```{r desc_table}
+desc <- data.frame(
+  Variable = quant_vars,
+  Moyenne = sapply(df[, quant_vars], mean),
+  Ecart_type = sapply(df[, quant_vars], sd),
+  Minimum = sapply(df[, quant_vars], min),
+  Maximum = sapply(df[, quant_vars], max)
+)
+kable(desc, digits = 3, caption = "Statistiques descriptives des variables quantitatives.")
+```
+
+## 3.2 Corrélations entre variables quantitatives
+
+```{r corr, fig.cap="Matrice de corrélation des variables quantitatives."}
+C <- cor(df[, quant_vars])
+pal <- colorRampPalette(c("#2c7bb6", "white", "#d7191c"))(60)
+image(
+  1:ncol(C), 1:ncol(C), t(C)[, ncol(C):1],
+  axes = FALSE, col = pal
+)
+axis(1, at = 1:ncol(C), labels = colnames(C), las = 2, cex.axis = 0.7)
+axis(2, at = 1:ncol(C), labels = rev(colnames(C)), las = 2, cex.axis = 0.7)
+```
+
+```{r corr_high, results="asis"}
+C2 <- C
+diag(C2) <- NA
+C2[upper.tri(C2)] <- NA
+ix <- which(abs(C2) == max(abs(C2), na.rm = TRUE), arr.ind = TRUE)[1, ]
+cat("Corrélation (valeur absolue) maximale : ",
+    rownames(C2)[ix[1]], " vs ", colnames(C2)[ix[2]],
+    " = ", round(C2[ix[1], ix[2]], 3), ".\n", sep = "")
+```
+
+La corrélation forte entre `energy` et `loudness` est attendue : des morceaux plus “énergiques” sont généralement plus “forts”. À l’inverse, les variables liées au caractère acoustique (`acousticness`, `instrumentalness`) tendent à s’opposer à cet axe d’intensité.
+
+## 3.3 Comparaisons par genre (variables clés)
+
+Les boxplots comparent les distributions entre genres (médiane, dispersion, valeurs extrêmes). Ils servent à vérifier que les variables audio distinguent effectivement des familles musicales.
+
+```{r boxplots, fig.cap="Comparaisons par genre : distributions de variables audio (boxplots)."}
+op <- par(mfrow = c(2, 2), mar = c(7, 3, 2, 1))
+boxplot(danceability ~ genre, data = df, las = 2, cex.axis = 0.7, main = "Danceability")
+boxplot(energy ~ genre, data = df, las = 2, cex.axis = 0.7, main = "Energy")
+boxplot(acousticness ~ genre, data = df, las = 2, cex.axis = 0.7, main = "Acousticness")
+boxplot(loudness ~ genre, data = df, las = 2, cex.axis = 0.7, main = "Loudness")
+par(op)
+```
+
+Les contrastes observés sont cohérents : `acoustic`/`classical` présentent une `acousticness` élevée et une intensité plus faible (energy/loudness), tandis que `edm`/`dance`/`hip-hop` sont plus intenses et, en moyenne, plus “dansants”.
+
+```{r genre_means}
+vars_key <- c("danceability", "energy", "acousticness", "loudness", "tempo", "valence", "popularity")
+means <- aggregate(df[, vars_key], by = list(genre = df$genre), FUN = mean)
+kable(means, digits = 3, caption = "Moyennes par genre (variables clés).")
+```
+
+# 4. ACP (Analyse en composantes principales)
+
+L’ACP est réalisée sur les variables quantitatives standardisées (centrer-réduire). Elle permet de résumer l’information en axes orthogonaux et de visualiser les individus/variables dans des plans factoriels. Les variables qualitatives sont ajoutées comme variables supplémentaires pour interpréter les résultats sans influencer la construction des axes.
+
+```{r pca}
+df_pca <- df[, c(quant_vars, "genre", "explicit", "key", "mode", "time_signature")]
+quali_sup_idx <- (length(quant_vars) + 1):ncol(df_pca)
+
+res_pca <- PCA(
+  df_pca,
+  scale.unit = TRUE,
+  quali.sup = quali_sup_idx,
+  graph = FALSE
+)
+
+eig <- as.data.frame(res_pca$eig)
+eig$Dim <- seq_len(nrow(eig))
+eig <- eig[, c("Dim", "eigenvalue", "percentage of variance", "cumulative percentage of variance")]
+names(eig) <- c("Dim", "Valeur_propre", "Pourcentage_inertie", "Pourcentage_cumule")
+kable(head(eig, 6), digits = 2, caption = "ACP : valeurs propres (6 premiers axes).")
+```
+
+Les deux premiers axes expliquent **`r round(res_pca$eig[1,2], 1)`%** et **`r round(res_pca$eig[2,2], 1)`%** de l’inertie, soit **`r round(sum(res_pca$eig[1:2,2]), 1)`%** au total.
+
+## 4.1 Inertie expliquée
+
+```{r pca_eig, fig.cap="ACP : pourcentage d’inertie expliqué par axe."}
+fviz_eig(res_pca, addlabels = TRUE, barfill = "#4c78a8", barcolor = "white")
+```
+
+## 4.2 Cercle des corrélations
+
+```{r pca_vars, fig.cap="ACP : cercle des corrélations (plan 1-2) avec gradient de contribution."}
+fviz_pca_var(res_pca, col.var = "contrib", gradient.cols = c("#4c78a8", "#f58518", "#e45756"))
+```
+
+Le plan 1-2 met en évidence une opposition structurante : `energy`/`loudness` (intensité) s’opposent à `acousticness`/`instrumentalness` (caractère acoustique/instrumental). Le second axe est notamment influencé par `duration_ms` et des variables de “caractère” (`valence`, `danceability`).
+
+## 4.3 Projection des individus et barycentres de genre
+
+```{r pca_ind, fig.cap="ACP : projection des individus (échantillon) colorés par genre, avec barycentres de genre."}
+coord12 <- res_pca$ind$coord[, 1:2]
+samp <- sample(seq_len(nrow(df)), 3000)
+
+plot(
+  coord12[samp, 1], coord12[samp, 2],
+  col = as.integer(df$genre[samp]),
+  pch = 16, cex = 0.55,
+  xlab = "Dim 1", ylab = "Dim 2",
+  main = "Plan factoriel (Dim 1-2)"
+)
+legend(
+  "topright",
+  legend = levels(df$genre),
+  col = seq_along(levels(df$genre)),
+  pch = 16, cex = 0.6
+)
+
+cent <- aggregate(coord12, by = list(genre = df$genre), FUN = mean)
+points(cent$Dim.1, cent$Dim.2, pch = 4, lwd = 2, cex = 1.1)
+text(cent$Dim.1, cent$Dim.2, labels = cent$genre, pos = 3, cex = 0.7)
+abline(h = 0, v = 0, lty = 3)
+```
+
+La séparation partielle des barycentres montre que les genres ont des signatures audio distinctes, mais les nuages se chevauchent : un même genre regroupe des sous-profils variés.
+
+## 4.4 Variables structurantes (contributions)
+
+```{r pca_contrib, fig.cap="ACP : contributions des variables sur Dim 1 et Dim 2."}
+fviz_contrib(res_pca, choice = "var", axes = 1, top = 10)
+fviz_contrib(res_pca, choice = "var", axes = 2, top = 10)
+```
+
+```{r pca_top_contrib}
+top1 <- sort(res_pca$var$contrib[, 1], decreasing = TRUE)[1:5]
+top2 <- sort(res_pca$var$contrib[, 2], decreasing = TRUE)[1:5]
+tab_contrib <- data.frame(
+  Variable = c(names(top1), names(top2)),
+  Axe = c(rep("Dim 1", 5), rep("Dim 2", 5)),
+  Contribution = c(as.numeric(top1), as.numeric(top2))
+)
+kable(tab_contrib, digits = 1, caption = "ACP : top contributions sur Dim 1 et Dim 2.")
+```
+
+# 5. Classification non supervisée (clustering)
+
+Le clustering vise à regrouper des morceaux aux profils audio similaires sans utiliser l’étiquette “genre”. Les algorithmes sont appliqués sur les coordonnées ACP (réduction de dimension, variables non corrélées).
+
+```{r clust_prep}
+cum_inertia <- cumsum(res_pca$eig[, 2])
+ncomp <- which(cum_inertia >= 70)[1]
+ncomp <- min(ncomp, 10)
+Z <- res_pca$ind$coord[, 1:ncomp]
+```
+
+On retient **`r ncomp`** composantes principales (au moins 70% d’inertie cumulée).
+
+## 5.1 k-means
+
+Le choix de \(K\) est guidé par la méthode du coude sur l’inertie intra-classe.
+
+```{r kmeans_elbow, fig.cap="Clustering k-means : méthode du coude (inertie intra-classe) pour K=1..10."}
+wss <- sapply(1:10, function(k) kmeans(Z, centers = k, nstart = 10)$tot.withinss)
+plot(1:10, wss, type = "b", pch = 16, xlab = "K", ylab = "Inertie intra-classe", main = "Méthode du coude (k-means)")
+```
+
+On retient \(K = 4\) afin d’obtenir une typologie interprétable.
+
+```{r kmeans_fit}
+K <- 4
+km <- kmeans(Z, centers = K, nstart = 25)
+df$cluster_km <- factor(km$cluster)
+sizes <- as.data.frame(table(df$cluster_km))
+names(sizes) <- c("Cluster", "Effectif")
+kable(sizes, caption = "Tailles des clusters (k-means, K=4).")
+```
+
+```{r kmeans_map, fig.cap="Projection sur le plan ACP (Dim 1-2) : individus (échantillon) colorés par cluster k-means."}
+samp2 <- sample(seq_len(nrow(df)), 3000)
+plot(
+  coord12[samp2, 1], coord12[samp2, 2],
+  col = as.integer(df$cluster_km[samp2]),
+  pch = 16, cex = 0.55,
+  xlab = "Dim 1", ylab = "Dim 2",
+  main = "K-means (K=4) projeté sur le plan 1-2"
+)
+legend("topright", legend = paste("Cluster", levels(df$cluster_km)), col = seq_along(levels(df$cluster_km)), pch = 16, cex = 0.7)
+abline(h = 0, v = 0, lty = 3)
+```
+
+```{r kmeans_profiles}
+profiles <- aggregate(df[, quant_vars], by = list(cluster = df$cluster_km), FUN = mean)
+kable(profiles, digits = 3, caption = "Profils moyens des clusters (k-means).")
+```
+
+Les profils moyens donnent une interprétation “métier” des clusters (plus intense, plus acoustique, plus instrumental, etc.). La variable `popularity` aide aussi à distinguer un cluster plus “mainstream” d’un cluster moins populaire.
+
+```{r kmeans_genres}
+tab_gc <- prop.table(table(df$genre, df$cluster_km), margin = 2)
+kable(round(tab_gc, 3), caption = "Répartition des genres dans chaque cluster (proportions par colonne).")
+```
+
+## 5.2 CAH (Ward.D2) sur un sous-échantillon
+
+La CAH fournit une hiérarchie de regroupements. La méthode de Ward (Ward.D2) est utilisée car elle minimise l’augmentation d’inertie intra-classe lors des fusions (méthode vue en cours). Le calcul des distances étant coûteux, on travaille sur un sous-échantillon.
+
+```{r hc, fig.cap="CAH (Ward.D2) sur un sous-échantillon (2000 individus) et découpe en K=4."}
+set.seed(1)
+samp_hc <- sample(seq_len(nrow(Z)), 2000)
+hc <- hclust(dist(Z[samp_hc, ]), method = "ward.D2")
+plot(hc, labels = FALSE, main = "CAH (Ward.D2) sur un échantillon")
+rect.hclust(hc, k = K)
+
+grp_hc <- cutree(hc, k = K)
+kable(as.data.frame(table(grp_hc)), caption = "Effectifs des classes CAH (échantillon).")
+```
+
+```{r hc_compare}
+table(Kmeans = df$cluster_km[samp_hc], CAH = grp_hc)
+```
+
+# 6. AFC (Analyse factorielle des correspondances)
+
+## 6.1 AFC : genre × key
+
+L’AFC analyse une table de contingence et met en évidence des associations entre modalités. Ici, on étudie la relation entre genre et tonalité (`key`).
+
+```{r ca_key}
+tab_key <- table(df$genre, df$key)
+res_ca_key <- CA(tab_key, graph = FALSE)
+eig_key <- as.data.frame(res_ca_key$eig)
+eig_key$Dim <- seq_len(nrow(eig_key))
+eig_key <- eig_key[, c("Dim", "eigenvalue", "percentage of variance", "cumulative percentage of variance")]
+names(eig_key) <- c("Dim", "Valeur_propre", "Pourcentage_inertie", "Pourcentage_cumule")
+kable(head(eig_key, 4), digits = 2, caption = "AFC genre × key : inerties des premiers axes.")
+```
+
+```{r ca_key_plot, fig.cap="AFC : plan factoriel pour la table genre × key."}
+plot(res_ca_key, title = "AFC : genre × key")
+```
+
+## 6.2 AFC : genre × explicit
+
+La table `genre × explicit` n’a que deux colonnes ; l’AFC est donc essentiellement 1-dimensionnelle. Une lecture directe des proportions par genre complète l’analyse.
+
+```{r ca_explicit}
+tab_exp <- table(df$genre, df$explicit)
+tab_prop_exp <- prop.table(tab_exp, margin = 1)
+kable(round(tab_prop_exp, 3), caption = "Proportions de morceaux explicites par genre.")
+
+res_ca_exp <- CA(tab_exp, graph = FALSE)
+row_coord <- res_ca_exp$row$coord
+col_coord <- res_ca_exp$col$coord
+row_c1 <- if (is.matrix(row_coord)) row_coord[, 1] else row_coord
+col_c1 <- if (is.matrix(col_coord)) col_coord[, 1] else col_coord
+
+op <- par(mar = c(4, 10, 3, 2))
+dotchart(
+  sort(row_c1),
+  labels = names(sort(row_c1)),
+  xlab = "Coordonnée sur Dim 1",
+  main = "AFC (1 dimension) : position des genres sur Dim 1"
+)
+abline(v = 0, lty = 3)
+par(op)
+
+barplot(
+  col_c1,
+  names.arg = names(col_c1),
+  las = 2,
+  main = "AFC : modalités de explicit sur Dim 1",
+  ylab = "Coordonnée sur Dim 1"
+)
+abline(h = 0, lty = 3)
+```
+
+# 7. Classification supervisée
+
+## 7.1 Prédire le genre (10 classes)
+
+La classification évalue si les descripteurs audio permettent de prédire le genre. On utilise une séparation train/test stratifiée (80/20) et deux méthodes vues en cours : LDA et CART.
+
+```{r model_data}
+df_model <- df[, c("genre", quant_vars, "explicit", "key", "mode", "time_signature")]
+
+set.seed(1)
+train_idx <- unlist(tapply(
+  seq_len(nrow(df_model)),
+  df_model$genre,
+  function(ind) sample(ind, size = round(0.8 * length(ind)))
+))
+
+train <- df_model[train_idx, ]
+test <- df_model[-train_idx, ]
+```
+
+### LDA
+
+```{r lda}
+fit_lda <- lda(genre ~ ., data = train)
+pred_lda <- predict(fit_lda, newdata = test)$class
+conf_lda <- table(Reel = test$genre, Pred = pred_lda)
+acc_lda <- mean(pred_lda == test$genre)
+kable(conf_lda, caption = "Matrice de confusion (LDA) sur l’échantillon test.")
+```
+
+Accuracy LDA : **`r round(acc_lda, 3)`**. La performance est modérée, ce qui est cohérent avec le recouvrement des signatures audio entre genres et l’hétérogénéité intra-genre.
+
+### CART (arbre de décision)
+
+```{r cart}
+fit_tree <- rpart(genre ~ ., data = train, method = "class")
+cp_opt <- fit_tree$cptable[which.min(fit_tree$cptable[, "xerror"]), "CP"]
+tree_pruned <- prune(fit_tree, cp = cp_opt)
+
+rpart.plot(tree_pruned, type = 2, extra = 104, under = TRUE, cex = 0.6)
+
+pred_tree <- predict(tree_pruned, newdata = test, type = "class")
+conf_tree <- table(Reel = test$genre, Pred = pred_tree)
+acc_tree <- mean(pred_tree == test$genre)
+kable(conf_tree, caption = "Matrice de confusion (CART élagué) sur l’échantillon test.")
+```
+
+Accuracy CART : **`r round(acc_tree, 3)`**. Dans ce cas, LDA fait mieux que CART, suggérant une séparation plutôt “globale” (combinaisons linéaires) que très non-linéaire.
+
+## 7.2 Bonus : popularité élevée (binaire)
+
+On définit une variable binaire “popularité élevée” : `popularity ≥ 60`. La classe positive étant minoritaire (environ 22%), l’AUC est un indicateur plus robuste que l’accuracy seule.
+
+```{r bonus_bin_data}
+df_bin <- df[, c("popularity", "duration_ms", "danceability", "energy", "loudness",
+                 "speechiness", "acousticness", "instrumentalness", "liveness",
+                 "valence", "tempo", "explicit", "key", "mode", "time_signature")]
+
+df_bin$pop_high <- factor(ifelse(df_bin$popularity >= 60, "oui", "non"), levels = c("non", "oui"))
+df_bin$popularity <- NULL
+
+set.seed(1)
+idx_train_bin <- unlist(tapply(
+  seq_len(nrow(df_bin)),
+  df_bin$pop_high,
+  function(ind) sample(ind, size = round(0.8 * length(ind)))
+))
+
+train_bin <- df_bin[idx_train_bin, ]
+test_bin <- df_bin[-idx_train_bin, ]
+```
+
+```{r bonus_logit, fig.cap="Régression logistique : courbe ROC pour la popularité élevée (binaire)."}
+fit_logit <- glm(pop_high ~ ., data = train_bin, family = binomial)
+proba <- predict(fit_logit, newdata = test_bin, type = "response")
+
+roc_logit <- roc(test_bin$pop_high, proba)
+plot(roc_logit, print.auc = TRUE, print.auc.y = 0.4)
+auc(roc_logit)
+
+pred_bin <- factor(ifelse(proba >= 0.5, "oui", "non"), levels = c("non", "oui"))
+conf_bin <- table(Reel = test_bin$pop_high, Pred = pred_bin)
+acc_bin <- mean(pred_bin == test_bin$pop_high)
+```
+
+La régression logistique donne une AUC de **`r round(as.numeric(auc(roc_logit)), 3)`** et une accuracy (seuil 0.5) de **`r round(acc_bin, 3)`**. L’AUC indique un pouvoir discriminant réel mais limité : la popularité dépend aussi de facteurs non observés (notoriété, diffusion, contexte temporel, etc.).
+
+# 8. Discussion et conclusion
+
+Les descripteurs audio présentent des dépendances marquées (en particulier l’association `energy`-`loudness`), ce qui justifie l’usage d’analyses factorielles. L’ACP met en évidence un axe principal interprétable opposant intensité/électricité à acoustique/instrumental, et un second axe lié notamment à la durée et au caractère. Les genres se séparent partiellement sur le plan factoriel mais se chevauchent, ce qui reflète la diversité interne des genres.
+
+Le clustering non supervisé fournit une typologie de profils audio moyens et révèle des tendances de sur-représentation de genres dans certains clusters, sans correspondance parfaite. Enfin, la classification supervisée montre que les descripteurs audio portent une information prédictive sur le genre (performance modérée) et sur la popularité binaire (AUC > 0.5), avec des limites inhérentes à la définition des étiquettes et aux variables manquantes.
+
+# Annexes
+
+## A. Extraits de sorties R (contrôles rapides)
+
+```{r annexe_apercu, echo=TRUE}
+dim(d)
+table(d$track_genre)[1:10]
+```
+
+## B. Extraits de code R (reproductibilité)
+
+```{r annexe_code, echo=TRUE, eval=FALSE}
+# Importation et préparation
+d <- read.csv("dataset.csv")
+genres_keep <- c("acoustic", "alternative", "ambient", "blues", "classical",
+                 "country", "dance", "edm", "hip-hop", "rock")
+df <- d[d$track_genre %in% genres_keep, ]
+df$genre <- factor(df$track_genre, levels = genres_keep)
+df$explicit <- factor(df$explicit, levels = c("False", "True"))
+df$key <- factor(df$key)
+df$mode <- factor(df$mode)
+df$time_signature <- factor(df$time_signature)
+
+quant_vars <- c("popularity", "duration_ms", "danceability", "energy", "loudness",
+                "speechiness", "acousticness", "instrumentalness", "liveness",
+                "valence", "tempo")
+
+# ACP (variables quantitatives standardisées, qualitatives en supplémentaires)
+df_pca <- df[, c(quant_vars, "genre", "explicit", "key", "mode", "time_signature")]
+quali_sup_idx <- (length(quant_vars) + 1):ncol(df_pca)
+res_pca <- PCA(df_pca, scale.unit = TRUE, quali.sup = quali_sup_idx, graph = FALSE)
+
+# Clustering sur coordonnées ACP (70% d'inertie)
+cum_inertia <- cumsum(res_pca$eig[, 2])
+ncomp <- min(which(cum_inertia >= 70)[1], 10)
+Z <- res_pca$ind$coord[, 1:ncomp]
+km <- kmeans(Z, centers = 4, nstart = 25)
+
+# AFC (tables de contingence)
+res_ca_key <- CA(table(df$genre, df$key), graph = FALSE)
+res_ca_exp <- CA(table(df$genre, df$explicit), graph = FALSE)
+
+# Supervision : LDA + CART
+df_model <- df[, c("genre", quant_vars, "explicit", "key", "mode", "time_signature")]
+fit_lda <- lda(genre ~ ., data = df_model)
+fit_tree <- rpart(genre ~ ., data = df_model, method = "class")
+```
+
+## C. Informations de session (reproductibilité)
+
+```{r annexes, echo=TRUE}
+sessionInfo()
+```

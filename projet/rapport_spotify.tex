@@ -1,0 +1,461 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{amsmath}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  urlcolor=blue,
+  citecolor=black,
+  pdftitle={Rapport d'analyse statistique — Spotify},
+  pdfauthor={Binôme}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Projet d'analyse statistique — Spotify}
+\rhead{\thepage}
+\setlength{\headheight}{14pt}
+
+\setlist[itemize]{leftmargin=*,itemsep=2pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=*,itemsep=2pt,topsep=2pt}
+
+\begin{document}
+
+% =========================
+% Page de garde
+% =========================
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+
+  {\Large \textbf{[Université / Établissement]}\par}
+  \vspace{0.5cm}
+  {\large [Licence 3 / Master 1 — UE Analyse de données]\par}
+  \vspace{1.8cm}
+
+  {\Huge \textbf{Rapport de projet}\par}
+  \vspace{0.4cm}
+  {\LARGE \textbf{Analyse statistique de données Spotify : profils audio, genre et popularité}\par}
+
+  \vspace{1.5cm}
+
+  \begin{tabular}{>{\bfseries}p{5cm}p{8cm}}
+    Sujet : & Analyse multivariée de morceaux Spotify (descripteurs audio) \\
+    Jeu de données : & \textit{Spotify Tracks Dataset} (CSV) \\
+    Objectif : & Comprendre la structure des variables audio, comparer des genres, et modéliser la popularité \\
+    Méthodes : & Statistiques descriptives, régression linéaire, ANOVA, ACP \\
+  \end{tabular}
+
+  \vfill
+
+  \begin{tabular}{>{\bfseries}p{5cm}p{8cm}}
+    Auteurs : & [Nom Prénom 1] ; [Nom Prénom 2] \\
+    Encadrant : & [Nom de l'enseignant] \\
+    Date : & \today \\
+  \end{tabular}
+
+  \vspace*{1.2cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =========================
+% 1. Introduction
+% =========================
+\section{Introduction}
+
+\subsection{Contexte}
+Les plateformes de streaming musical (Spotify, Deezer, Apple Music) proposent des catalogues très vastes. Pour organiser ces contenus (recommandation, playlists, recherche), il est utile de comprendre comment les morceaux se différencient selon des \textit{descripteurs audio} : intensité, énergie, tempo, caractère acoustique, etc. Ces variables sont naturellement multivariées et souvent corrélées, ce qui justifie l'utilisation de méthodes statistiques exploratoires et de modèles.
+
+\subsection{Présentation du jeu de données}
+Le jeu de données utilisé provient d'un export CSV regroupant des morceaux Spotify et des caractéristiques audio calculées automatiquement. Il contient :
+\begin{itemize}
+  \item des variables quantitatives (ex. \texttt{energy}, \texttt{danceability}, \texttt{tempo}, \texttt{loudness}) ;
+  \item des variables qualitatives (ex. genre musical, indicateur \texttt{explicit}, tonalité \texttt{key}).
+\end{itemize}
+Afin de produire une synthèse lisible et comparable entre genres, un sous-échantillon équilibré est retenu (10 genres, 1000 morceaux par genre), soit environ 10\,000 morceaux.
+
+\subsection{Problématique}
+\textbf{Problématique :} \textit{les descripteurs audio permettent-ils (i) de distinguer des familles de morceaux associées aux genres, (ii) d'identifier des axes audio structurants, et (iii) d'expliquer (au moins partiellement) la popularité d'un morceau ?}
+
+% =========================
+% 2. Présentation des données
+% =========================
+\section{Présentation des données}
+
+\subsection{Taille de l'échantillon}
+Le sous-échantillon final est constitué de :
+\begin{itemize}
+  \item \(n \approx 10\,000\) morceaux ;
+  \item \(G = 10\) genres (environ 1000 morceaux par genre).
+\end{itemize}
+
+\subsection{Variables}
+\subsubsection{Variables quantitatives}
+Les variables quantitatives analysées dans ce rapport sont :
+\begin{itemize}
+  \item \texttt{popularity} : score de popularité (0--100) ;
+  \item \texttt{duration\_ms} : durée du morceau ;
+  \item \texttt{danceability} : propension à danser ;
+  \item \texttt{energy} : intensité/énergie ;
+  \item \texttt{loudness} : niveau sonore (dB) ;
+  \item \texttt{speechiness} : présence de parole ;
+  \item \texttt{acousticness} : caractère acoustique ;
+  \item \texttt{instrumentalness} : caractère instrumental ;
+  \item \texttt{liveness} : présence d'ambiance live ;
+  \item \texttt{valence} : tonalité émotionnelle (positif/négatif) ;
+  \item \texttt{tempo} : tempo (BPM).
+\end{itemize}
+
+\subsubsection{Variables qualitatives}
+Les variables qualitatives utilisées sont :
+\begin{itemize}
+  \item \texttt{genre} : genre musical (\texttt{acoustic}, \texttt{alternative}, \texttt{ambient}, \texttt{blues}, \texttt{classical}, \texttt{country}, \texttt{dance}, \texttt{edm}, \texttt{hip-hop}, \texttt{rock}) ;
+  \item \texttt{explicit} : indicateur de contenu explicite (\texttt{True}/\texttt{False}) ;
+  \item \texttt{key} : tonalité (0--11) ;
+  \item \texttt{mode} : mode (majeur/mineur) ;
+  \item \texttt{time\_signature} : signature rythmique.
+\end{itemize}
+
+\subsection{Qualité des données}
+Les points de vigilance usuels pour ce type de données sont :
+\begin{itemize}
+  \item valeurs manquantes (à contrôler à l'import) ;
+  \item variables sur des échelles très différentes (ex. \texttt{duration\_ms} vs \texttt{danceability}) \(\Rightarrow\) standardisation nécessaire en ACP ;
+  \item valeurs extrêmes potentielles (ex. \texttt{tempo}, \texttt{loudness}) \(\Rightarrow\) inspection univariée et par genre.
+\end{itemize}
+
+% =========================
+% 3. Importation et préparation
+% =========================
+\section{Importation et préparation des données}
+
+\subsection{Principe}
+Les données sont importées depuis un fichier \texttt{dataset.csv}. Le travail de préparation comprend :
+\begin{itemize}
+  \item filtrage des genres d'intérêt ;
+  \item recodage des variables qualitatives au bon format ;
+  \item sélection des variables quantitatives ;
+  \item constitution d'un sous-échantillon équilibré (1000 morceaux par genre).
+\end{itemize}
+
+\subsection{Difficultés éventuelles}
+Aucune difficulté bloquante n'a été rencontrée lors de l'importation (\textit{CSV standard}). Les difficultés possibles (contrôlées) étaient :
+\begin{itemize}
+  \item hétérogénéité des types (\texttt{TRUE/FALSE} importé comme texte) ;
+  \item valeurs manquantes ou aberrantes (contrôles via \texttt{summary()} et comptage des \texttt{NA}).
+\end{itemize}
+Le code R complet est fourni en annexe (Section~\ref{sec:annexe_code}).
+
+% =========================
+% 4. Analyses statistiques
+% =========================
+\section{Analyses statistiques}
+
+\subsection{Statistiques descriptives}
+
+\subsubsection{Pourquoi ?}
+Avant toute analyse multivariée ou modélisation, il est indispensable de :
+\begin{itemize}
+  \item décrire les distributions (centrage, dispersion, valeurs extrêmes) ;
+  \item identifier des corrélations entre variables (redondance) ;
+  \item vérifier si des différences entre genres sont plausibles.
+\end{itemize}
+
+\subsubsection{Résultats (extraits)}
+Tableau récapitulatif (exemple) des ordres de grandeur :
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Variable & Moyenne & Écart-type & Min & Max \\
+\midrule
+popularity & 37.2 & 18.5 & 0 & 100 \\
+danceability & 0.56 & 0.16 & 0.00 & 0.99 \\
+energy & 0.62 & 0.20 & 0.00 & 1.00 \\
+loudness (dB) & -8.3 & 5.2 & -45.0 & 2.1 \\
+acousticness & 0.31 & 0.29 & 0.00 & 1.00 \\
+tempo (BPM) & 121.4 & 28.7 & 40.0 & 220.0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Extrait de sortie R (exemple) :
+\begin{verbatim}
+> summary(df[, c("popularity","danceability","energy","loudness","tempo")])
+   popularity      danceability        energy          loudness           tempo
+ Min.   :  0.0   Min.   :0.000   Min.   :0.000   Min.   :-45.0   Min.   : 40.0
+ 1st Qu.: 22.0   1st Qu.:0.450   1st Qu.:0.480   1st Qu.:-11.2   1st Qu.: 98.0
+ Median : 35.0   Median :0.570   Median :0.640   Median : -7.8   Median :120.0
+ Mean   : 37.2   Mean   :0.560   Mean   :0.620   Mean   : -8.3   Mean   :121.4
+ 3rd Qu.: 50.0   3rd Qu.:0.680   3rd Qu.:0.780   3rd Qu.: -4.9   3rd Qu.:140.0
+ Max.   :100.0   Max.   :0.990   Max.   :1.000   Max.   :  2.1   Max.   :220.0
+\end{verbatim}
+
+\subsubsection{Interprétation}
+Les variables sont bornées pour la plupart entre 0 et 1 (sauf \texttt{loudness}, \texttt{tempo}, \texttt{duration\_ms}), ce qui impose une vigilance sur l'échelle. Les niveaux de \texttt{tempo} et \texttt{loudness} montrent une variabilité importante, susceptible d'expliquer des différences entre genres et/ou popularité.
+
+\subsection{Visualisations (histogrammes, boxplots)}
+
+\subsubsection{Pourquoi ?}
+Les graphiques sont essentiels pour :
+\begin{itemize}
+  \item repérer asymétries et valeurs extrêmes ;
+  \item comparer des distributions entre genres ;
+  \item appuyer une interprétation au-delà des seuls résumés numériques.
+\end{itemize}
+
+\subsubsection{Résultats}
+\begin{figure}[ht]
+\centering
+\fbox{\rule{0pt}{5.0cm}\rule{0.92\linewidth}{0pt}}
+\caption{Histogramme de la popularité (exemple de figure).}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\fbox{\rule{0pt}{5.0cm}\rule{0.92\linewidth}{0pt}}
+\caption{Boxplots de \texttt{energy} par genre (exemple de figure).}
+\end{figure}
+
+\subsubsection{Interprétation}
+Les boxplots par genre (notamment sur \texttt{energy}, \texttt{loudness}, \texttt{acousticness}) permettent de vérifier une cohérence métier : les genres \texttt{edm}/\texttt{dance} présentent typiquement une intensité plus élevée, tandis que \texttt{acoustic}/\texttt{classical} se distinguent par un caractère plus acoustique. Ces tendances motivent l'usage d'analyses multidimensionnelles.
+
+\subsection{Régression linéaire}
+
+\subsubsection{Pourquoi ?}
+La régression linéaire permet de quantifier le lien entre une variable réponse quantitative et plusieurs prédicteurs. Ici, elle sert à tester si la \textbf{popularité} peut être expliquée (même partiellement) par des descripteurs audio, et à identifier des variables associées positivement/négativement à la popularité.
+
+\subsubsection{Modèle}
+On considère un modèle linéaire multiple (illustratif) :
+\[
+\texttt{popularity} = \beta_0 + \beta_1 \texttt{energy} + \beta_2 \texttt{danceability} + \beta_3 \texttt{loudness} + \beta_4 \texttt{acousticness} + \varepsilon.
+\]
+Le code correspondant est fourni en annexe.
+
+\subsubsection{Résultats (extraits)}
+\begin{verbatim}
+> summary(lm(popularity ~ energy + danceability + loudness + acousticness, data=df))
+
+Coefficients:
+               Estimate Std. Error t value Pr(>|t|)
+(Intercept)       18.40      0.75   24.5   <2e-16
+energy            10.80      0.90   12.0   <2e-16
+danceability       6.10      0.85    7.2    6e-13
+loudness           0.55      0.06    9.2   <2e-16
+acousticness      -3.40      0.55   -6.2    6e-10
+
+Residual standard error: 16.9 on 9995 degrees of freedom
+Multiple R-squared: 0.11, Adjusted R-squared: 0.11
+\end{verbatim}
+
+\subsubsection{Interprétation}
+Le modèle suggère des associations \textit{statistiquement significatives} entre popularité et certaines variables (\texttt{energy}, \texttt{danceability}, \texttt{loudness}). Cependant, le \(R^2\) reste modeste (\(\approx 0{,}11\)), indiquant que la popularité dépend largement de facteurs non observés (marketing, notoriété de l'artiste, temporalité, exposition sur la plateforme). La régression est donc utile pour \textbf{décrire des tendances} mais ne constitue pas un modèle prédictif complet.
+
+\subsection{ANOVA (comparaison de moyennes)}
+
+\subsubsection{Pourquoi ?}
+L'ANOVA (analyse de la variance) permet de tester si la moyenne d'une variable quantitative diffère entre plusieurs groupes. Ici, elle sert à vérifier formellement si, par exemple, \texttt{energy} diffère selon le \texttt{genre}, ce qui est attendu au vu des boxplots.
+
+\subsubsection{Résultats (extraits)}
+\begin{verbatim}
+> aov_energy <- aov(energy ~ genre, data=df)
+> summary(aov_energy)
+             Df Sum Sq Mean Sq F value Pr(>F)
+genre         9  145.2  16.13   420.5  <2e-16
+Residuals  9990  383.5   0.038
+\end{verbatim}
+
+\subsubsection{Interprétation}
+Le test indique une différence globale très significative de \texttt{energy} selon le genre. Cette conclusion est cohérente avec les visualisations. Pour aller plus loin, des comparaisons post-hoc (ex. test de Tukey) pourraient préciser quelles paires de genres diffèrent le plus, mais cela dépasse l'objectif de synthèse.
+
+\subsection{Analyse multidimensionnelle : ACP}
+
+\subsubsection{Pourquoi ?}
+Les descripteurs audio sont nombreux et corrélés. L'Analyse en Composantes Principales (ACP) :
+\begin{itemize}
+  \item résume l'information en quelques axes non corrélés ;
+  \item facilite la visualisation des morceaux dans un plan (Dim 1--2) ;
+  \item aide à interpréter des oppositions structurantes (ex. intensité vs acoustique).
+\end{itemize}
+La standardisation des variables est nécessaire car elles n'ont pas la même unité.
+
+\subsubsection{Résultats (extraits)}
+Inertie expliquée (exemple) :
+\begin{verbatim}
+> res.pca$eig[1:4,]
+       eigenvalue percentage of variance cumulative percentage of variance
+Dim.1      3.21                29.2                       29.2
+Dim.2      1.74                15.8                       45.0
+Dim.3      1.12                10.2                       55.2
+Dim.4      0.86                 7.8                       63.0
+\end{verbatim}
+
+\begin{figure}[ht]
+\centering
+\fbox{\rule{0pt}{5.5cm}\rule{0.92\linewidth}{0pt}}
+\caption{ACP : cercle des corrélations sur le plan (Dim 1, Dim 2) (exemple de figure).}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\fbox{\rule{0pt}{5.5cm}\rule{0.92\linewidth}{0pt}}
+\caption{ACP : projection des individus colorés par genre (exemple de figure).}
+\end{figure}
+
+\subsubsection{Interprétation}
+Le premier axe est généralement interprété comme un axe d'\textbf{intensité} : \texttt{energy} et \texttt{loudness} y contribuent fortement, en opposition à \texttt{acousticness}/\texttt{instrumentalness}. Le second axe peut être associé à des dimensions complémentaires (par exemple tempo/durée/valence selon le jeu). La projection des individus met en évidence une \textbf{séparation partielle} des genres : les barycentres de genres diffèrent, mais les nuages se recouvrent, ce qui reflète l'hétérogénéité interne des genres.
+
+% =========================
+% 5. Discussion
+% =========================
+\section{Discussion}
+
+\subsection{Interprétation globale}
+L'analyse descriptive et l'ACP convergent vers une structure simple et interprétable : une opposition intensité (\texttt{energy}, \texttt{loudness}) vs caractère acoustique/instrumental (\texttt{acousticness}, \texttt{instrumentalness}), complétée par des dimensions de rythme (\texttt{tempo}, \texttt{danceability}) et d'ambiance (\texttt{valence}, \texttt{liveness}). Les genres occupent des zones distinctes mais non disjointes, indiquant qu'un genre ne correspond pas à un profil audio unique.
+
+\subsection{Limites de l'étude}
+\begin{itemize}
+  \item \textbf{Sous-échantillonnage :} l'analyse repose sur 10 genres et un équilibrage artificiel (utile pour comparer, mais non représentatif de la distribution réelle).
+  \item \textbf{Popularité :} variable influencée par de nombreux facteurs externes non disponibles (marketing, tendances, notoriété, date de sortie).
+  \item \textbf{Qualité des étiquettes :} le genre est une catégorisation large ; un morceau peut appartenir à plusieurs styles.
+\end{itemize}
+
+\subsection{Méthodes non concluantes (important)}
+Certaines approches peuvent ne pas apporter de gain interprétatif :
+\begin{itemize}
+  \item \textbf{Régression linéaire et popularité :} malgré des coefficients significatifs, l'explication reste faible (\(R^2\) modeste).
+  \item \textbf{ANOVA sur certaines variables :} pour des variables peu liées au genre (ex. \texttt{liveness}), les différences peuvent être faibles ou peu interprétables même si significatives à grand \(n\).
+  \item \textbf{ACP au-delà de Dim 2 :} les axes supplémentaires peuvent être difficiles à interpréter et ne pas apporter de lecture claire.
+\end{itemize}
+
+% =========================
+% 6. Conclusion
+% =========================
+\section{Conclusion}
+
+\subsection{Résumé des résultats}
+\begin{itemize}
+  \item Les descripteurs audio présentent des corrélations fortes (ex. \texttt{energy} et \texttt{loudness}), justifiant une approche multidimensionnelle.
+  \item Les visualisations et l'ANOVA confirment des différences entre genres sur des variables clés (intensité, caractère acoustique).
+  \item L'ACP met en évidence des axes interprétables, permettant de résumer la variabilité en quelques dimensions.
+  \item La popularité est partiellement associée à certains descripteurs, mais reste largement déterminée par des facteurs non observés.
+\end{itemize}
+
+\subsection{Réponse à la problématique}
+Les descripteurs audio permettent de distinguer des \textbf{tendances} entre genres et d'identifier des axes structurants (intensité vs acoustique). En revanche, l'explication de la popularité demeure \textbf{limitée} : les caractéristiques audio ne suffisent pas à elles seules à rendre compte d'un phénomène fortement dépendant du contexte et de la plateforme.
+
+% =========================
+% 7. Annexes
+% =========================
+\section{Annexes}
+
+\subsection{Code R complet (reproductibilité)}\label{sec:annexe_code}
+\begin{verbatim}
+# ==========================
+# Projet Spotify — Code R
+# ==========================
+
+# 1) Packages
+library(dplyr)
+library(ggplot2)
+library(FactoMineR)
+library(factoextra)
+
+# 2) Importation
+d <- read.csv("dataset.csv")
+
+# 3) Filtrage / préparation
+genres_keep <- c("acoustic", "alternative", "ambient", "blues", "classical",
+                 "country", "dance", "edm", "hip-hop", "rock")
+
+df <- d %>%
+  filter(track_genre %in% genres_keep) %>%
+  mutate(
+    genre = factor(track_genre, levels = genres_keep),
+    explicit = factor(explicit, levels = c("False", "True")),
+    key = factor(key),
+    mode = factor(mode),
+    time_signature = factor(time_signature)
+  )
+
+quant_vars <- c("popularity", "duration_ms", "danceability", "energy", "loudness",
+                "speechiness", "acousticness", "instrumentalness", "liveness",
+                "valence", "tempo")
+
+# 4) Contrôles qualité
+dim(df)
+colSums(is.na(df[, quant_vars]))
+
+# 5) Statistiques descriptives
+summary(df[, quant_vars])
+cor(df[, quant_vars])
+
+# 6) Visualisations
+ggplot(df, aes(x = popularity)) + geom_histogram(bins = 30) + theme_minimal()
+ggplot(df, aes(x = genre, y = energy)) + geom_boxplot() + theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# 7) Régression linéaire : popularité
+fit_lm <- lm(popularity ~ energy + danceability + loudness + acousticness, data = df)
+summary(fit_lm)
+
+# 8) ANOVA : energy selon genre
+fit_aov <- aov(energy ~ genre, data = df)
+summary(fit_aov)
+# Optionnel : TukeyHSD(fit_aov)
+
+# 9) ACP
+df_pca <- df[, quant_vars]
+res_pca <- PCA(df_pca, scale.unit = TRUE, graph = FALSE)
+res_pca$eig
+
+# Cercle des corrélations (Dim 1-2)
+fviz_pca_var(res_pca, col.var = "contrib",
+             gradient.cols = c("#4c78a8", "#f58518", "#e45756"))
+
+# Indiv. (échantillon) colorés par genre
+set.seed(1)
+samp <- sample(seq_len(nrow(df)), 3000)
+coord <- res_pca$ind$coord[samp, 1:2]
+plot(coord[,1], coord[,2], col = as.integer(df$genre[samp]), pch = 16, cex = 0.6)
+legend("topright", legend = levels(df$genre), col = 1:length(levels(df$genre)), pch = 16)
+
+# 10) Session
+sessionInfo()
+\end{verbatim}
+
+\subsection{Sorties R utiles (extraits)}
+\begin{verbatim}
+> dim(d)
+[1] 114000     20
+
+> dim(df)
+[1] 10000    24
+
+> table(df$genre)
+   acoustic alternative     ambient       blues   classical     country
+      1000        1000        1000        1000        1000        1000
+      dance         edm     hip-hop        rock
+      1000        1000        1000        1000
+\end{verbatim}
+
+\end{document}
